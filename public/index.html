@@ -82,7 +82,7 @@ form{display:grid;gap:14px}label{display:grid;gap:5px;font-weight:600}
 <dialog id="setDlg"><form id="setForm"><h2>My settings</h2><label>My name<input id="sName" maxlength="14" required></label><label>My time zone<select id="sTz"></select></label>
 <label>Weekly pass mark, for both of you<select id="sPass"><option value="50">50% of goals done</option><option value="60">60% of goals done</option><option value="70">70% of goals done</option><option value="80">80% of goals done</option><option value="90">90% of goals done</option><option value="100">100% of goals done</option></select></label>
 <div class="row"><button class="main">Save</button><button type="button" data-close>Cancel</button></div>
-<hr style="width:100%;border:0;border-top:1px solid var(--line)"><h3>Notifications</h3><p class="soft">Get your bestie’s messages on this device, even when the site is closed. On iPhone, first add the site to your Home Screen and open it from there.</p><div class="row"><button type="button" id="pushBtn">Turn on notifications</button></div>
+<hr style="width:100%;border:0;border-top:1px solid var(--line)"><h3>Notifications</h3><p class="soft">Get your bestie’s messages on this device, even when the site is closed. On iPhone, first add the site to your Home Screen and open it from there.</p><div class="row"><button type="button" id="pushBtn">Turn on notifications</button></div><p id="pushMsg" role="status" hidden></p>
 <h3>Private links</h3><label>My link, for my other devices<input id="myLink" readonly></label><p class="soft">Anyone with this link can use the tracker as you, so keep it to yourself.</p><div class="row"><button type="button" id="copyMine">Copy my link</button><button type="button" id="copyTheirs">Copy a link for my bestie</button></div></form></dialog>
 <div id="toast" role="status" hidden></div>
 <script src="/logic.js"></script>
@@ -99,7 +99,7 @@ async function api(op,data={}){const r=await fetch('/api',{method:'POST',headers
 const name=s=>S.people[s]?.name||S.friend||'Your bestie';
 const show=(d,o={month:'short',day:'numeric'})=>new Date(d+'T00:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',...o});
 const time12=t=>{const[a,b]=t.split(':');return `${a%12||12}:${b} ${a<12?'AM':'PM'}`};
-let tt;const toast=m=>{$('toast').textContent=m;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,5000)};
+let tt;const toast=m=>{(document.querySelector('dialog[open]')||document.body).append($('toast'));$('toast').textContent=m;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,5000)};
 const newId=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join('');
 function load(){const of=k=>Object.entries(docs).filter(([p])=>p.startsWith(k+'/')).map(([p,d])=>({...d,id:p.slice(k.length+1)})),map=l=>Object.fromEntries(l.map(x=>[x.id,x]));
   S.people=map(of('people'));S.goals=of('goals').filter(g=>Array.isArray(g.days));S.days=map(of('days'));S.deck=of('deck').sort((a,b)=>a.at-b.at);S.owed=map(of('owed'));S.pass=+docs['settings/main']?.pass||70;S.friend=String(docs['settings/main']?.friend||'');S.nudges=of('nudges').sort((a,b)=>b.at-a.at)}
@@ -269,15 +269,33 @@ $('addBtn').onclick=()=>openGoal();
 $('nudgeBtn').onclick=()=>{$('nHead').textContent='Nudge '+name(other(me));$('nSent').hidden=true;$('nText').value='';presets();$('nudgeDlg').showModal()};
 $('nPre').onclick=e=>{if(e.target.matches('button')){$('nText').value=e.target.textContent;$('nSent').hidden=true}};
 $('nText').oninput=()=>$('nSent').hidden=true;
-$('setBtn').onclick=()=>{const p=S.people[me];$('sName').value=p.name;$('sTz').innerHTML=[...new Set([p.tz,...Intl.supportedValuesOf('timeZone')])].map(z=>`<option value="${h(z)}">${h(z.replace(/_/g,' '))}</option>`).join('');$('sTz').value=p.tz;$('sPass').value=S.pass;$('myLink').value=linkFor(key);$('setDlg').showModal()};
+$('setBtn').onclick=()=>{pushState().catch(()=>{});const p=S.people[me];$('sName').value=p.name;$('sTz').innerHTML=[...new Set([p.tz,...Intl.supportedValuesOf('timeZone')])].map(z=>`<option value="${h(z)}">${h(z.replace(/_/g,' '))}</option>`).join('');$('sTz').value=p.tz;$('sPass').value=S.pass;$('myLink').value=linkFor(key);$('setDlg').showModal()};
 $('copyMine').onclick=()=>copy(linkFor(key));$('copyTheirs').onclick=()=>acts.invite();
+const pushSay=m=>{$('pushMsg').textContent=m;$('pushMsg').hidden=!m};
+const BLOCKED='Notifications are blocked for this site. Click the icon to the left of the web address, allow notifications, then reload the page.';
+const NO_PUSH=/iPhone|iPad/.test(navigator.userAgent)?'On iPhone, tap Share, then Add to Home Screen. Open the site from that icon and turn notifications on there.':'This browser can’t do notifications. Open your link in Chrome, Edge, Firefox or Safari.';
+const canPush='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+async function pushState(){
+  if(!canPush)return pushSay(NO_PUSH);
+  if(Notification.permission==='denied')return pushSay(BLOCKED);
+  const on=Notification.permission==='granted'&&await(await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
+  pushSay(on?'Notifications are on for this device.':'')}
 $('pushBtn').onclick=async()=>{
-  if(!('serviceWorker' in navigator)||!('PushManager' in window))return toast('Not available here. On iPhone, add the site to your Home Screen first, then open it from there.');
-  if(await Notification.requestPermission()!=='granted')return toast('Notifications are blocked for this site in your browser settings.');
-  try{const reg=await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;const{publicKey}=await api('pushKey');
+  if(!canPush)return pushSay(NO_PUSH);
+  $('pushBtn').disabled=true;pushSay('Your browser is asking for permission. Press Allow.');
+  let step='';
+  try{
+    const answer=await Notification.requestPermission();
+    if(answer!=='granted')return pushSay(answer==='denied'?BLOCKED:'You closed the question without allowing it. Press the button again and choose Allow.');
+    pushSay('Turning on…');
+    await navigator.serviceWorker.register('/sw.js');const reg=await navigator.serviceWorker.ready;const{publicKey}=await api('pushKey');
     const raw=Uint8Array.from(atob(publicKey.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
-    const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:raw});await api('subscribe',{sub:sub.toJSON()});toast('Notifications are on for this device.')}
-  catch{toast('Notifications could not be turned on. Try again.')}};
+    step='browser';const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:raw});
+    step='';await api('subscribe',{sub:sub.toJSON()});
+    pushSay('Notifications are on for this device. A test one should pop up now. If it doesn’t, check that your computer or phone allows notifications from this browser.');
+    reg.showNotification('Us in 2027',{body:'Notifications work. No more excuses.',icon:'/icon.png'}).catch(()=>{})
+  }catch{pushSay(step?'This browser refused to connect to its notification service. Private windows and some browsers, such as Brave, block it. Try Chrome or Edge in a normal window.':'That did not work. Check your connection and try again.')}
+  finally{$('pushBtn').disabled=false}};
 $('gCat').innerHTML=Object.entries(CATS).map(([k,l])=>`<option value="${k}">${l}</option>`).join('');
 $('gDays').insertAdjacentHTML('beforeend',DOW.map((n,i)=>`<label><input type="checkbox" id="gD${i}"><span>${n}</span></label>`).join(''));
 addEventListener('hashchange',render);
