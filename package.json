@@ -1,0 +1,16 @@
+{
+  "name": "us-in-2027",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node dev.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "web-push": "4.0.0"
+  },
+  "engines": {
+    "node": "22.x"
+  }
+}
