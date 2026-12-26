@@ -34,7 +34,7 @@ main{padding-block:28px 56px;min-height:55vh}main>section{display:grid;gap:22px}
 .box{flex:none;width:30px;height:30px;border-radius:50%;border:3px solid var(--c);display:grid;place-items:center}
 .on .box{background:var(--c)}.box svg{width:16px;stroke:var(--bg);fill:none;stroke-width:4;opacity:0}.on .box svg{opacity:1}
 .tick span:last-child{display:grid}.tick small{color:var(--soft);font-weight:400;font-size:14px}.on b{text-decoration:line-through}.tick:disabled{opacity:1}
-.care{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.care button{border-color:var(--line);padding:8px 4px;font-size:14px}.care .on{background:var(--c);border-color:var(--c);color:var(--bg)}.care button:disabled{opacity:1}
+.care{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.care button{border-color:var(--line);padding:8px 4px;font-size:14px}.care .on{background:var(--c);border-color:var(--c);color:var(--bg)}.care button:disabled{opacity:1}[data-do=locked] button{pointer-events:none}.care[data-do=locked] button:not(.on){border-style:dashed;color:var(--soft);background:none}
 .goal{border-bottom:1px solid var(--line);padding-bottom:14px;display:grid;gap:8px}.goal.gone h3{text-decoration:line-through}
 .wk{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.wk span{font-size:13px;text-align:center;border-radius:8px;padding:7px 0;color:var(--soft)}
 .wk .due{box-shadow:inset 0 0 0 2px var(--c);color:var(--ink)}.wk .hit{background:var(--c);color:var(--bg);font-weight:800}.wk .miss{text-decoration:line-through;background:var(--tint)}
@@ -107,9 +107,9 @@ let tt;const toast=m=>{(document.querySelector('dialog[open]')||document.body).a
 const newId=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join('');
 function load(){const of=k=>Object.entries(docs).filter(([p])=>p.startsWith(k+'/')).map(([p,d])=>({...d,id:p.slice(k.length+1)})),map=l=>Object.fromEntries(l.map(x=>[x.id,x]));
   S.people=map(of('people'));S.goals=of('goals').filter(g=>Array.isArray(g.days));S.days=map(of('days'));S.deck=of('deck').sort((a,b)=>a.at-b.at);S.owed=map(of('owed'));S.pass=+docs['settings/main']?.pass||70;S.friend=String(docs['settings/main']?.friend||'');S.nudges=of('nudges').sort((a,b)=>b.at-a.at)}
-let lane=Promise.resolve(),busy=0;
+let lane=Promise.resolve(),busy=0,saves=0;
 // Saves run one at a time, in order.
-function save(path,how,data){busy++;const p=lane.then(()=>api('write',{path,how,data}));
+function save(path,how,data){busy++;saves++;const p=lane.then(()=>api('write',{path,how,data}));
   lane=p.then(r=>{busy--;if(r.doc)docs[path]=r.doc;else delete docs[path];if(r.v===version+1)version=r.v;if(!busy){load();render()}},()=>{busy--;version=-1;poll()});
   return p.then(()=>true,()=>{toast('That did not save. Check your connection and try again.');return false})}
 const setDay=(d,x)=>{const k=me+'_'+d,v={rest:false,sleep:false,breakfast:false,lunch:false,dinner:false,...dayDoc(me,d),...x,seat:me,date:d};S.days[k]=v;render();return save('days/'+k,'set',v)};
@@ -123,6 +123,7 @@ const FULL=['Every goal done. Ridiculous behaviour. Do it again tomorrow.','Clea
 const ROAST={study:['The textbook isn’t going to open itself.','Your GPA called. It’s worried.','You had time to scroll. You have time to study.'],dance:['The mirror misses you. Go practise.','Eight counts don’t learn themselves.','You can’t freestyle your way out of not practising.'],move:['The gym didn’t cancel. You did.','Your trainers are gathering dust. GET UP.','Nobody has ever regretted going. Move.'],coop:['Someone else is sending that application right now.','LinkedIn stalking is not networking. Send it.','That email takes four minutes. You’ve avoided it for four days.'],life:['It’s a ten minute task. It’s been a week.','Do the thing. You know the thing.','Your to-do list is now a historical document.']};
 const GENERAL=['Your streak is crying and so am I. GET UP.','We said no excuses. That was an excuse.','You’re one tick away from not disappointing me.'];
 const KIND=['Have you eaten yet? Please go get something.','Go to sleep, you’ve done enough today.','Proud of you. Keep going.'];
+const CARED={sleep:'Rested and ready. Proud of you.',breakfast:'Breakfast done. Good start.',lunch:'Lunch done. Keep looking after yourself.',dinner:'Dinner done. You did well today.'};
 const pick=(l,n=Math.floor(Math.random()*l.length))=>l[n%l.length];
 function push(){ // the line at the top of Today: the same all day, tied to what is still left
   const d=today(me),n=Date.parse(d)/864e5,due=dueOn(me,d),left=due.filter(g=>!g.done?.[d]);
@@ -170,7 +171,7 @@ function vToday(){
     const mine=s===me,d=add(today(s),mine?-dayBack:0),x=dayDoc(s,d),due=dueOn(s,d),lock=!mine;
     const g=due.map(g=>`<button class="tick ${g.done?.[d]?'on':''}" ${lock?'disabled':''} aria-pressed="${!!g.done?.[d]}" data-do="tick" data-id="${h(g.id)}" data-d="${d}" data-k="t${h(g.id)}">${check}<span><b>${h(g.text)}</b><small>${h(CATS[g.cat])}${g.time?', '+time12(g.time):''}</small></span></button>`).join('')||`<p>${goalsOf(s,monday(d)).length?'Nothing planned for this day.':mine?'You have no goals this week yet. Add your first one.':'No goals set for this week yet.'}</p>`;
     const care=[['sleep','Slept 7h+'],['breakfast','Breakfast'],['lunch','Lunch'],['dinner','Dinner']].map(([k,l])=>`<button class="${x[k]?'on':''}" aria-pressed="${!!x[k]}" ${lock?'disabled':''} data-do="care" data-f="${k}" data-d="${d}" data-k="c${s}${k}">${l}</button>`).join('');
-    return person(s,`<p class="soft">${show(d,{weekday:'long',month:'long',day:'numeric'})}${x.rest?' · Rest day':''}</p><div>${g}</div><h3>Looking after yourself</h3><div class="care">${care}</div>${mine?`<div class="row"><button data-do="rest" data-d="${d}" data-k="rest" ${lock||(!x.rest&&restUsed(s,d))?'disabled':''}>${x.rest?'Undo rest day':restUsed(s,d)?'Rest day used this week':'Take my rest day'}</button></div><p class="soft">One rest day a week, for being sick or travelling. It protects your streaks.</p>`:''}`,
+    return person(s,`<p class="soft">${show(d,{weekday:'long',month:'long',day:'numeric'})}${x.rest?' · Rest day':''}</p><div ${lock?'data-do="locked"':''}>${g}</div><h3>${mine?'Looking after yourself':`How ${h(name(s))} is looking after themselves`}</h3><p class="soft">${mine?'Tap each one once you’ve done it.':'Only they can tick these.'}</p><div class="care" ${lock?'data-do="locked"':''}>${care}</div>${mine?`<div class="row"><button data-do="rest" data-d="${d}" data-k="rest" ${lock||(!x.rest&&restUsed(s,d))?'disabled':''}>${x.rest?'Undo rest day':restUsed(s,d)?'Rest day used this week':'Take my rest day'}</button></div><p class="soft">One rest day a week, for being sick or travelling. It protects your streaks.</p>`:''}`,
       mine?`<button class="text" data-do="back" data-k="back">${dayBack?'Back to today':'Forgot yesterday?'}</button>`:'')};
   const say=push();$('v-today').innerHTML=(say?`<p class="pushy">${h(say)}</p>`:'')+`<div class="two">${[me,other(me)].map(col).join('')}</div>`;
 }
@@ -241,7 +242,8 @@ const wa=()=>$('nWa').href='https://wa.me/?text='+encodeURIComponent($('nText').
 const acts={
   async seen(e){await save('nudges/'+e.id,'merge',{seen:Date.now()})},
   async tick(e){const g=S.goals.find(g=>g.id===e.id);if(!g||!canTick(me,e.d))return render();const v=!g.done?.[e.d];const before=level(duo().cur).name;g.done={...g.done,[e.d]:v};render();if(v)reward(e.d,before);await save('goals/'+g.id,'merge',{done:{[e.d]:v}})},
-  care(e){if(canTick(me,e.d))setDay(e.d,{[e.f]:!dayDoc(me,e.d)[e.f]})},
+  care(e){if(!canTick(me,e.d))return render();const v=!dayDoc(me,e.d)[e.f];setDay(e.d,{[e.f]:v});if(v){burst(30);toast(CARED[e.f])}},
+  locked(){toast(`That side is ${name(other(me))}’s, so only they can tick it. Yours has your name on it.`)},
   rest(e){const on=dayDoc(me,e.d).rest;if(canTick(me,e.d)&&(on||!restUsed(me,e.d)))setDay(e.d,{rest:!on})},
   back(){dayBack=1-dayBack;render()},
   wk(e){weekAt=+e.n?add(weekAt,+e.n):monday(today(me));render()},
@@ -312,7 +314,7 @@ async function poll(){
   clearTimeout(timer);
   try{
     if(!key){const{started}=await api('hello');$('line').textContent=started?'This one is taken.':'Set goals each week, tick them off each day, and keep each other honest.';vJoin(started?'locked':'new');return}
-    if(!busy){const r=await api('state',{v:version});me=r.seat;if(r.docs&&!busy){docs=r.docs;version=r.v;load();ready=true;render()}else if(stale)render()}
+    if(!busy){const was=saves,r=await api('state',{v:version});me=r.seat;if(r.docs&&was===saves){docs=r.docs;version=r.v;load();ready=true;render()}else if(stale)render()}
     if(stale){stale=false;render()}
   }catch(e){
     if(e.status===401){key=null;$('line').textContent='That link doesn’t work any more.';vJoin('locked');return}
