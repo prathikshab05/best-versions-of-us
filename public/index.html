@@ -92,9 +92,13 @@ const SEATS=['a','b'],VIEWS=['today','goals','streaks','messages','punishments']
 let me=null,ready=false,weekAt=null,dayBack=0,cat='',month=null,editing=null,stale=false,lastNow='',version=-1,docs={},invite='';
 const keep={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}}};
 // The key in a private link says who you are. It is remembered on this device and taken out of the address bar.
-const takeKey=text=>{const k=/#key=([\w-]{20,60})/.exec(text)?.[1];if(k){key=k;keep.set('us27-key',k)}return k};
-let key=keep.get('us27-key');if(takeKey(location.hash))history.replaceState(null,'','#today');
-const linkFor=k=>location.origin+'/#key='+k;
+const takeKey=text=>{const k=/#key(?:=|%3D)([\w-]{20,60})/i.exec(text)?.[1];if(k){key=k;keep.set('us27-key',k)}return k};
+// On iPhone a Home Screen icon has its own storage, so the link stays in the address there for the icon to open with.
+const onPhone=/iPhone|iPad/.test(navigator.userAgent)&&!navigator.standalone;
+const tidy=()=>{if(!onPhone)history.replaceState(null,'','#today')};
+let key=keep.get('us27-key');if(takeKey(location.hash))tidy();
+// The ending keeps chat apps from cutting a last - or _ off the key.
+const linkFor=k=>location.origin+'/#key='+k+'&open';
 async function api(op,data={}){const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,key,...data})});const b=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(b.error),{status:r.status});return b}
 const name=s=>S.people[s]?.name||S.friend||'Your bestie';
 const show=(d,o={month:'short',day:'numeric'})=>new Date(d+'T00:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',...o});
@@ -208,7 +212,7 @@ function vPun(){
 }
 function vJoin(state){
   const zone=h(Intl.DateTimeFormat().resolvedOptions().timeZone.replace(/_/g,' '));if($('v-join').dataset.s===state)return;$('v-join').dataset.s=state;$('v-join').hidden=false;
-  $('v-join').innerHTML=state==='locked'?`<h2>Open your private link</h2><p>This tracker belongs to two people. Paste the private link you were sent, or ask your bestie to make you a new one in My settings.</p><form id="pasteForm" style="max-width:520px"><label>Private link<input id="pLink" required autocomplete="off"></label><button class="main">Open</button></form>`
+  $('v-join').innerHTML=state==='locked'?`<h2>Open your private link</h2><p>This tracker belongs to two people. Paste your private link here. If you started the tracker on another device, copy it there from My settings. If your bestie started it, ask them for your link.</p><form id="pasteForm" style="max-width:520px"><label>Private link<input id="pLink" required autocomplete="off"></label><button class="main">Open</button></form>`
   :`<h2>${state==='new'?'Start your year':'You’ve been invited'}</h2><form id="joinForm" style="max-width:420px"><label>My name<input id="jName" maxlength="14" required autocomplete="given-name"></label>${state==='new'?'<label>My bestie’s name<input id="jFriend" maxlength="14" autocomplete="off"></label>':''}<p class="soft">Your days follow the time zone on this device: ${zone}. You can change it later.</p><button class="main">${state==='new'?'Start':'Join'}</button></form>`;
 }
 function render(){
@@ -269,7 +273,7 @@ $('addBtn').onclick=()=>openGoal();
 $('nudgeBtn').onclick=()=>{$('nHead').textContent='Nudge '+name(other(me));$('nSent').hidden=true;$('nText').value='';presets();$('nudgeDlg').showModal()};
 $('nPre').onclick=e=>{if(e.target.matches('button')){$('nText').value=e.target.textContent;$('nSent').hidden=true}};
 $('nText').oninput=()=>$('nSent').hidden=true;
-$('setBtn').onclick=()=>{pushState().catch(()=>{});const p=S.people[me];$('sName').value=p.name;$('sTz').innerHTML=[...new Set([p.tz,...Intl.supportedValuesOf('timeZone')])].map(z=>`<option value="${h(z)}">${h(z.replace(/_/g,' '))}</option>`).join('');$('sTz').value=p.tz;$('sPass').value=S.pass;$('myLink').value=linkFor(key);$('setDlg').showModal()};
+$('setBtn').onclick=()=>{pushState().catch(()=>{});if(onPhone)history.replaceState(null,'','#key='+key+'&open');const p=S.people[me];$('sName').value=p.name;$('sTz').innerHTML=[...new Set([p.tz,...Intl.supportedValuesOf('timeZone')])].map(z=>`<option value="${h(z)}">${h(z.replace(/_/g,' '))}</option>`).join('');$('sTz').value=p.tz;$('sPass').value=S.pass;$('myLink').value=linkFor(key);$('setDlg').showModal()};
 $('copyMine').onclick=()=>copy(linkFor(key));$('copyTheirs').onclick=()=>acts.invite();
 const pushSay=m=>{$('pushMsg').textContent=m;$('pushMsg').hidden=!m};
 const BLOCKED='Notifications are blocked for this site. Click the icon to the left of the web address, allow notifications, then reload the page.';
@@ -298,7 +302,8 @@ $('pushBtn').onclick=async()=>{
   finally{$('pushBtn').disabled=false}};
 $('gCat').innerHTML=Object.entries(CATS).map(([k,l])=>`<option value="${k}">${l}</option>`).join('');
 $('gDays').insertAdjacentHTML('beforeend',DOW.map((n,i)=>`<label><input type="checkbox" id="gD${i}"><span>${n}</span></label>`).join(''));
-addEventListener('hashchange',render);
+// A private link opened while the site is already open only changes the part after #, so load again with the new key.
+addEventListener('hashchange',()=>{if(takeKey(location.hash)){tidy();location.reload()}else render()});
 setInterval(()=>{if(!S.people[me])return;const n=today(me)+today(S.people[other(me)]?other(me):me);if(n!==lastNow){lastNow=n;dayBack=0;render()}else art()},20000);
 art();
 
